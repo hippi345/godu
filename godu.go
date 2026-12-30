@@ -1,9 +1,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
-	"io/ioutil"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -26,10 +27,10 @@ func main() {
 	nullTerminate := flag.Bool("print0", false, "print null-terminated strings")
 	version := flag.Bool("v", false, "show version")
 	flag.Usage = func() {
-        fmt.Fprintf(os.Stderr, "Usage: godu [OPTION]... [DIRECTORY]\nShow disk usage under DIRECTORY (. by default) interactively.\n\nOptions:\n")
-        flag.PrintDefaults()
-        fmt.Fprintf(os.Stderr, "\nThe currently selected file/folder can be marked/unmarked with the space key. Upon exiting, godu prints all marked files/folders to stdout. You can further process them with commands like xargs.\n\nFor example:\n\n# Show information of selected files\ngodu -print0 | xargs -0 ls -l\n\n# Delete selected files\ngodu -print0 | xargs -0 rm -rf\n\n# Move selected files to 'tmp' directory\ngodu -print0 | xargs -0 -I _ mv _ tmp\n")
-    }
+		fmt.Fprintf(os.Stderr, "Usage: godu [OPTION]... [DIRECTORY]\nShow disk usage under DIRECTORY (. by default) interactively.\n\nOptions:\n")
+		flag.PrintDefaults()
+		fmt.Fprintf(os.Stderr, "\nThe currently selected file/folder can be marked/unmarked with the space key. Upon exiting, godu prints all marked files/folders to stdout. You can further process them with commands like xargs.\n\nFor example:\n\n# Show information of selected files\ngodu -print0 | xargs -0 ls -l\n\n# Delete selected files\ngodu -print0 | xargs -0 rm -rf\n\n# Move selected files to 'tmp' directory\ngodu -print0 | xargs -0 -I _ mv _ tmp\n")
+	}
 	flag.Parse()
 	if *version {
 		fmt.Printf("godu %s\n", goduVersion)
@@ -46,7 +47,7 @@ func main() {
 	}
 	progress := make(chan int)
 	go reportProgress(progress)
-	rootFolder := files.WalkFolder(rootFolderName, ioutil.ReadDir, ignoreBasedOnIgnoreFile(readIgnoreFile()), progress)
+	rootFolder := files.WalkFolder(rootFolderName, readDir, ignoreBasedOnIgnoreFile(readIgnoreFile()), progress)
 	rootFolder.Name = rootFolderName
 	err = commands.ProcessFolder(rootFolder, *limit*files.MEGABYTE)
 	if err != nil {
@@ -83,7 +84,7 @@ func reportProgress(progress <-chan int) {
 			}
 			total += c
 		case <-ticker.C:
-			fmt.Fprintf(writer, "Walked through %d folders\n", total)
+			_, _ = fmt.Fprintf(writer, "Walked through %d folders\n", total)
 		}
 	}
 }
@@ -118,4 +119,29 @@ func initScreen() tcell.Screen {
 	}
 	s.Clear()
 	return s
+}
+
+// readDir adapts os.ReadDir ([]fs.DirEntry) to the []os.FileInfo signature
+// that files.WalkFolder expects. It replaces the deprecated ioutil.ReadDir.
+func readDir(dirname string) ([]os.FileInfo, error) {
+	entries, err := os.ReadDir(dirname)
+	if err != nil {
+		return nil, err
+	}
+	infos := make([]os.FileInfo, 0, len(entries))
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			// A file can vanish between the directory read and the
+			// stat (live caches, /tmp, builds). The deprecated
+			// ioutil.ReadDir skipped such files; do the same instead
+			// of failing the whole directory.
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		infos = append(infos, info)
+	}
+	return infos, nil
 }

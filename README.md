@@ -24,10 +24,9 @@ Well then **look no more** and try out the godu.
 
 ## Installation
 
-With `homebrew`:
+With Homebrew:
 
 ```sh
-brew tap viktomas/taps
 brew install godu
 ```
 
@@ -44,8 +43,10 @@ Or grab a [Released binary](https://github.com/viktomas/godu/releases/latest) fo
 From the repository root:
 
 ```sh
+make lint        # run golangci-lint (same as CI lint job)
 make test        # run tests (same as CI)
 make test-cover  # run tests with race detector and coverage
+make smoke       # terminal smoke test (requires tmux)
 make release     # print release instructions (see docs/release.md)
 ```
 
